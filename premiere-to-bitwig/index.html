@@ -89,7 +89,7 @@ async function opfsRoot() {
 }
 const PYOUT = `
 import io, js
-from pyodide.ffi import to_js
+from pyodide.ffi import to_js, run_sync
 class JSFile:
     """Read-only seekable file over a JS File: File.slice + FileReaderSync. Pure Python because Pyodide's file
     offsets are 32-bit (io/os seek past 2 GiB raise OverflowError), and multi-GB AAFs are common.
@@ -156,7 +156,9 @@ class JSOut(io.RawIOBase):
         mv = memoryview(b).cast("B")
         for i in range(0, len(mv), self.STEP):
             part = mv[i:i + self.STEP]
-            self.sink(self.pos, to_js(part))
+            r = self.sink(self.pos, to_js(part))
+            if r is not None and hasattr(r, "then"):  # the sink returned a promise: wait for the disk (backpressure)
+                run_sync(r)
             self.pos += len(part)
         self.top = max(self.top, self.pos)
         if self.top - self.said >= 64 << 20:
@@ -181,6 +183,8 @@ function blobSink() {
   sink.blob = () => new Blob(parts.map(p => p.b), { type: "application/zip" });
   return sink;
 }
+// JSPI (WebAssembly stack switching, Chrome/Edge 137+) lets the synchronous converter wait for an async disk write.
+let JSPI = typeof WebAssembly.Suspending === "function";
 self.progress = n => postMessage({ type: "progress", bytes: n });
 onmessage = async ({ data: m }) => {
   try {
@@ -193,13 +197,14 @@ onmessage = async ({ data: m }) => {
       py.runPython("import sys; sys.path.insert(0, '/app'); import aaf2daw");
       py.runPython(PYOUT);
       opfs = m.noDisk ? null : await opfsRoot();
+      if (m.noJspi) JSPI = false;
       for (const d of ["/in", "/in/aaf", "/in/media", "/work"]) { try { py.FS.mkdir(d); } catch (e) {} }
       postMessage({ type: "ready", disk: !!opfs });
     } else if (m.type === "convert") {
       const seen = new Set([m.aaf.name]), media = m.media.filter(f => !seen.has(f.name) && seen.add(f.name));
       py.FS.mount(py.FS.filesystems.WORKERFS, { files: [m.aaf] }, "/in/aaf");
       py.FS.mount(py.FS.filesystems.WORKERFS, { files: media }, "/in/media");
-      let h = null;
+      let h = null, wr = null;
       try {
         let sink;
         if (opfs) {
@@ -209,24 +214,33 @@ onmessage = async ({ data: m }) => {
             if (h.write(arr, { at: pos }) !== arr.length)  // short write = the browser's storage quota is full
               throw new Error("Not enough disk space for the browser to write the project (" + Math.round(pos / 2 ** 20) + " MB written). Free some disk space, leave private/incognito mode, or use the command-line converter.");
           };
-        } else if (m.stream) {  // the page writes to a file the user picked (showSaveFilePicker), in order
+        } else if (m.stream && JSPI) {  // write the file the user picked ourselves and wait for each write (JSPI)
+          wr = await m.stream.createWritable();
+          sink = (pos, arr) => wr.write({ type: "write", position: pos, data: arr });
+        } else if (m.stream) {  // no JSPI (Chrome < 137): the page writes the picked file, no backpressure
           sink = (pos, arr) => { const c = new Uint8Array(arr); postMessage({ type: "chunk", pos, data: c }, [c.buffer]); };
         } else sink = blobSink();
         py.globals.set("max_tracks", m.maxTracks);
         py.globals.set("sink", sink);
         py.globals.set("aaf_path", "/in/aaf/" + m.aaf.name);
         py.globals.set("aaf_file", m.aaf);
-        const rep = py.runPython(`
+        const run = py.runPython(`
 import json, aaf2daw
-JS_FILES.clear(); JS_FILES[aaf_path] = aaf_file
-r = aaf2daw.convert(aaf_path, '/work/out.dawproject', media_dirs=['/in/media'], copy_linked=True,
-                    max_tracks=max_tracks, out_file=JSOut(sink))
-json.dumps(r)`);
+def _run():
+    JS_FILES.clear(); JS_FILES[aaf_path] = aaf_file
+    r = aaf2daw.convert(aaf_path, '/work/out.dawproject', media_dirs=['/in/media'], copy_linked=True,
+                        max_tracks=max_tracks, out_file=JSOut(sink))
+    return json.dumps(r)
+_run`);
+        const rep = wr ? await run.callPromising() : run();  // callPromising: lets run_sync suspend on a write
+        run.destroy();
+        if (wr) { await wr.close(); wr = null; }
         if (h) { h.flush(); h.close(); h = null; postMessage({ type: "done", report: JSON.parse(rep), disk: OUT }); }
         else if (m.stream) postMessage({ type: "done", report: JSON.parse(rep), streamed: true });
         else postMessage({ type: "done", report: JSON.parse(rep), blob: sink.blob() });
       } finally {
         if (h) { try { h.close(); } catch (e) {} }
+        if (wr) { try { await wr.abort(); } catch (e) {} }
         py.FS.unmount("/in/aaf"); py.FS.unmount("/in/media");
       }
     }
@@ -240,7 +254,7 @@ const $ = id => document.getElementById(id);
 const GB = 2 ** 30, BIG = 1.5 * GB;  // above BIG, the Blob fallback is likely to run out of memory
 const PICK = 512 * 2 ** 20;  // without OPFS (page opened from file://), above this ask where to save and stream to it
 const canPick = !!window.showSaveFilePicker;
-let out = null;  // { w: FileSystemWritableFileStream, q: Promise, name } while streaming to a picked file
+let out = null;  // { h: picked FileSystemFileHandle, w: its writable if this page writes it, q: Promise, name }
 let picked = [], disk = false, url = null, busy = false;
 const log = t => { $("status").textContent = t; };
 const fmt = n => n >= GB ? (n / GB).toFixed(1) + " GB" : Math.max(1, Math.round(n / 2 ** 20)) + " MB";
@@ -287,10 +301,10 @@ w.onmessage = async ({ data: m }) => {
     log(`Converting… ${fmt(m.bytes)} written`);
   } else if (m.type === "chunk") {
     const { pos, data } = m;
-    out.q = out.q.then(() => out.w.write({ type: "write", position: pos, data }));
+    out.q = out.q.then(async () => { if (!out.w) out.w = await out.h.createWritable(); await out.w.write({ type: "write", position: pos, data }); });
   } else if (m.type === "done" && m.streamed) {
     try {
-      await out.q; await out.w.close();
+      await out.q; if (out.w) await out.w.close();
       const r = m.report;
       log(`Saved ${out.name}\n${r.tracks} tracks, ${r.clips_written}/${r.clips} clips, ${r.markers} markers, ${r.duration_s.toFixed(1)} s\nmedia: ${r.embedded} embedded, ${r.linked} linked, ${r.missing} missing\n` + r.warnings.map(w => "! " + w).join("\n"));
       window.__report = r;
@@ -309,7 +323,7 @@ w.onmessage = async ({ data: m }) => {
     } catch (e) { fail(e); }
     busy = false; refresh();
   } else if (m.type === "error") {
-    if (out) { try { await out.q; await out.w.abort(); } catch (e) {} out = null; }
+    if (out) { try { await out.q; if (out.w) await out.w.abort(); } catch (e) {} out = null; }
     fail(m.message); busy = false; refresh();
   }
 };
@@ -331,11 +345,16 @@ $("go").onclick = async () => {
     const name = aaf.name.replace(/\.aaf$/i, "") + ".dawproject";
     try {
       const fh = await showSaveFilePicker({ suggestedName: name, types: [{ description: "DAWproject", accept: { "application/zip": [".dawproject"] } }] });
-      out = { w: await fh.createWritable(), q: Promise.resolve(), name: fh.name || name };
-      stream = true;
+      out = { h: fh, w: null, q: Promise.resolve(), name: fh.name || name };
+      stream = fh;  // the worker writes it itself when it can wait for the disk (JSPI), else posts chunks back here
     } catch (e) {
       if (e && e.name === "AbortError") { log("Choose where to save the .dawproject to convert this large file."); return; }
-      out = null;  // picker refused: fall back to the download link
+      out = null;  // picker refused: fall back to the download link, unless the file is too big to hold in memory
+      if (total > BIG) {
+        log(`Could not open a save dialog (${String(e && e.message || e).slice(0, 120)}). This AAF is ${fmt(total)}, too big to convert in memory: open the online page in Chrome or Edge, or use the command-line converter.`);
+        window.__error = "picker refused for a large file";
+        return;
+      }
     }
   }
   busy = true; refresh(); window.__report = null; window.__error = null;
@@ -343,7 +362,7 @@ $("go").onclick = async () => {
   aafName = aaf.name; log("Converting…");
   w.postMessage({ type: "convert", aaf, media: picked.filter(f => f !== aaf), maxTracks: MAX_TRACKS, stream });
 };
-w.postMessage({ type: "init", pkg: PKG, noDisk: location.hash === "#nodisk" });  // #nodisk: test hook, forces the no-OPFS paths
+w.postMessage({ type: "init", pkg: PKG, noDisk: /nodisk/.test(location.hash), noJspi: /nojspi/.test(location.hash) });  // test hooks: #nodisk forces the no-OPFS paths, #nodisk,nojspi the pre-JSPI one
 </script>
 </body>
 </html>
