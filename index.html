@@ -15,7 +15,7 @@
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "AAF to DAWproject converter", "applicationCategory": "MultimediaApplication", "operatingSystem": "Windows, macOS, Linux (web browser)", "url": "https://arvtekearn.github.io/aaf-to-bitwig/", "description": "Bitwig Studio has no AAF import. Convert the AAF from Premiere Pro, DaVinci Resolve, Avid or Pro Tools to a .dawproject and open it in Bitwig with every clip, trim and fade in place. Free, in your browser.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"}}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Does Bitwig Studio import AAF?", "acceptedAnswer": {"@type": "Answer", "text": "No. Bitwig Studio (up to the 6.2 beta of December 2026) has no AAF or OMF import. It opens DAWproject files, so converting the AAF to DAWproject is the way in."}}, {"@type": "Question", "name": "Is my AAF uploaded?", "acceptedAnswer": {"@type": "Answer", "text": "No. The converter runs in this browser tab (Python compiled to WebAssembly). Your files never leave your computer."}}, {"@type": "Question", "name": "What doesn't come across?", "acceptedAnswer": {"@type": "Answer", "text": "Clip gain and volume automation (DAWproject 1.0 has no clip gain field; the report lists the clips that had it), video tracks and plug-in effects."}}, {"@type": "Question", "name": "Which apps open the result?", "acceptedAnswer": {"@type": "Answer", "text": "Bitwig Studio 5.0.9 and later. The same .dawproject also opens in Studio One 6.5+ and Cubase 14+."}}, {"@type": "Question", "name": "What is tested?", "acceptedAnswer": {"@type": "Answer", "text": "65 real AAF exports from Premiere Pro, DaVinci Resolve, Pro Tools and Media Composer are checked clip by clip, and converted projects were opened in Bitwig Studio 6.1."}}]}</script>
 <style>
-  figure { margin:22px 0 } figure img { width:100%; height:auto; border-radius:8px; border:1px solid #2a2e33 }
+  figure { margin:22px 0 } figure.demo { max-width:600px; margin:14px auto 18px } figure img { width:100%; height:auto; border-radius:8px; border:1px solid #2a2e33 }
   figcaption { color:var(--mut); font-size:13px; margin-top:4px }
   nav.pages { margin:28px 0 8px; font-size:14px } nav.pages a { color:var(--acc); margin-right:14px; white-space:nowrap }
   ol { padding-left:22px } ol li { margin:6px 0 } h2 { font-size:21px; margin-top:34px }
@@ -43,6 +43,7 @@
   <span class="tag">Free: up to 2 tracks</span>
   <h1>AAF to DAWproject, for Bitwig Studio</h1>
   <p class="sub">Bitwig Studio can't open AAF files. Drop the AAF your editor sent (Premiere Pro, DaVinci Resolve, Avid Media Composer, Pro Tools) and get a <code>.dawproject</code> that Bitwig Studio opens with every clip in place. Free for up to 2 tracks, nothing is uploaded.</p>
+<figure class="demo"><img src="img/demo.gif" width="800" height="450" alt="Demo: a Premiere-structured AAF and its media dropped on this page, converted, then opened in Bitwig Studio 6.1.10 with 8 tracks, 51 clips, fades and markers"><figcaption>Real screen capture: drop, convert, open in Bitwig Studio 6.1.10.</figcaption></figure>
 
   <div id="drop" tabindex="0">
     <p><b>Drop the .aaf here</b> or click to choose it.</p>
