@@ -43,7 +43,7 @@
   <span class="tag">Free: up to 2 tracks</span>
   <h1>AAF to DAWproject, for Bitwig Studio</h1>
   <p class="sub">Bitwig Studio can't open AAF files. Drop the AAF your editor sent (Premiere Pro, DaVinci Resolve, Avid Media Composer, Pro Tools) and get a <code>.dawproject</code> that Bitwig Studio opens with every clip in place. Free for up to 2 tracks, nothing is uploaded.</p>
-<figure class="demo"><img src="img/demo.gif" width="800" height="450" alt="Demo: a Premiere-structured AAF and its media dropped on this page, converted, then opened in Bitwig Studio 6.1.10 with 8 tracks, 51 clips, fades and markers"><figcaption>Real screen capture: drop, convert, open in Bitwig Studio 6.1.10.</figcaption></figure>
+<figure class="demo"><img src="img/demo.gif" width="800" height="450" alt="Demo: a Premiere-structured AAF and its media dropped on this page, converted, then opened in Bitwig Studio 6.1.10 with 8 tracks, 51 clips, fades and markers"><figcaption>Real screen capture: drop, convert, open in Bitwig Studio 6.1.10. <a href="https://youtu.be/62WN-vadetA" rel="noopener">Watch the 1-minute demo</a> (YouTube).</figcaption></figure>
 
   <div id="drop" tabindex="0">
     <p><b>Drop the .aaf here</b> or click to choose it.</p>
@@ -69,7 +69,7 @@
 <figure><img src="img/cover.png" width="960" height="540" alt="A real Avid Media Composer AAF, converted here and opened in Bitwig Studio 6.1." loading="lazy"><figcaption>A real Avid Media Composer AAF, converted here and opened in Bitwig Studio 6.1.</figcaption></figure>
 <p class="beta"><b>Beta testers wanted.</b> Have an AAF this doesn't convert right? <a href="https://github.com/ArvtekEarn/aaf-to-bitwig/issues/new?title=AAF%20that%20fails&amp;body=Which%20app%20exported%20it%20(Premiere%2C%20Resolve%2C%20Avid%2C%20Pro%20Tools)%20and%20version%3A%0AWhat%20went%20wrong%3A%0A">Send it</a> (with its audio if you can): every failing file gets fixed.</p>
 <h2>Questions</h2><h3>Does Bitwig Studio import AAF?</h3><p>No. Bitwig Studio (up to the 6.2 beta of December 2026) has no AAF or OMF import. It opens DAWproject files, so converting the AAF to DAWproject is the way in.</p><h3>Is my AAF uploaded?</h3><p>No. The converter runs in this browser tab (Python compiled to WebAssembly). Your files never leave your computer.</p><h3>What doesn't come across?</h3><p>Clip gain and volume automation (DAWproject 1.0 has no clip gain field; the report lists the clips that had it), video tracks and plug-in effects.</p><h3>Which apps open the result?</h3><p>Bitwig Studio 5.0.9 and later. The same .dawproject also opens in Studio One 6.5+ and Cubase 14+.</p><h3>What is tested?</h3><p>65 real AAF exports from Premiere Pro, DaVinci Resolve, Pro Tools and Media Composer are checked clip by clip, and converted projects were opened in Bitwig Studio 6.1.</p>
-<nav class="pages"><a href="open-aaf-in-bitwig/">Open AAF in Bitwig</a><a href="premiere-to-bitwig/">Premiere Pro to Bitwig</a><a href="resolve-to-bitwig/">DaVinci Resolve to Bitwig</a><a href="avid-to-bitwig/">Avid / Pro Tools to Bitwig</a></nav>
+<nav class="pages"><a href="open-aaf-in-bitwig/">Open AAF in Bitwig</a><a href="premiere-to-bitwig/">Premiere Pro to Bitwig</a><a href="resolve-to-bitwig/">DaVinci Resolve to Bitwig</a><a href="avid-to-bitwig/">Avid / Pro Tools to Bitwig</a><a href="pro-tools-to-bitwig/">Pro Tools session to Bitwig</a><a href="omf-to-bitwig/">OMF to Bitwig</a></nav>
 <footer>Bitwig and Bitwig Studio are trademarks of Bitwig GmbH; Premiere Pro, DaVinci Resolve, Avid Media Composer and Pro Tools are trademarks of their owners. This independent tool is not affiliated with or endorsed by any of them. <a href="https://arvtekearn.github.io/">More free tools</a>.</footer>
 </main>
 <script id="worker-src" type="text/plain">
@@ -264,6 +264,8 @@ const w = new Worker(URL.createObjectURL(new Blob([$("worker-src").textContent],
 function refresh() {
   const aaf = picked.filter(f => /\.(aaf)$/i.test(f.name));
   $("go").disabled = busy || !(window.__ready && aaf.length === 1);
+  if (!aaf.length && picked.some(f => /\.omf$/i.test(f.name)))
+    log("This is an OMF file. This converter reads AAF only: ask for the same export as AAF (Pro Tools, Media Composer and Premiere Pro all write AAF from the same menu), then drop the .aaf here.");
   $("files").textContent = picked.length ? `${aaf.length ? aaf[0].name : "no .aaf yet"}${picked.length > 1 ? " + " + (picked.length - aaf.length) + " media file(s)" : ""}` : "";
 }
 
